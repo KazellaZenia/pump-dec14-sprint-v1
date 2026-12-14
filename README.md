@@ -9,7 +9,7 @@ Inflow-confirmed momentum compounder for the Pump.fun 6h paper sprint: pyramids 
 ## Run it
 
 ```sh
-python3 main.py
+node main.ts
 ```
 
 ---
