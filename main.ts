@@ -2,12 +2,12 @@
 // Protocol agent-fun/replay/v2: read hello, then one batch per slot, answer
 // each batch with one reply line holding orders for that slot.
 //
-// Named score component attacked: net_pnl. Prior dev boards for this series
-// were won by aggressive compounding on proven inflow (hundreds of fills,
-// large repeated buys under the 1%-of-real-reserve per-batch cap), while
-// conservative bots finished near zero. So this bot pyramids quickly into
-// coins with demonstrated net inflow and momentum, banks or cuts fast, and
-// recycles cash into the next coin. Guardrail shape: round trips of at
+// Named score component attacked: net_pnl. Measured on the dev window:
+// momentum chasing and pyramiding both lost heavily (own price impact plus
+// curve fees), while buying a dip after a proven run-up with strong recent
+// net inflow, one capped buy per position, banked gains. So this bot waits
+// for that dip, takes one 1%-of-real-reserve buy, banks at +70%, cuts at
+// -15%, and recycles cash into the next coin. Guardrail shape: round trips of at
 // least 0.01 SOL on at least 20 coins, drawdown kept far under 50% by
 // per-coin stops and a cash reserve.
 import { createInterface } from 'node:readline';
@@ -19,18 +19,19 @@ const MIN_REAL = 4 * SOL;        // proven inflow before first buy
 const MAX_REAL = 320 * SOL;      // avoid late-curve coins near completion
 const MIN_TRADES = 14;
 const MOM_WINDOW = 220;          // slots for momentum lookback
-const MOM_MIN = 1.22;            // +22% over the window
+const MOM_MIN = 99;            // +22% over the window
 const DIP_RUNUP = 1.75;          // peak vs early price for dip entries
 const INFLOW_WINDOW = 320;       // slots for net inflow
-const INFLOW_MIN = 0.45 * SOL;
-const TARGET_FRAC = 0.40;        // target position value / equity
-const ADD_EVERY = 3;             // slots between pyramid adds
-const HARD_STOP = 0.70;          // value / cost
+const INFLOW_MIN = 2 * SOL;
+const TARGET_FRAC = 0.20;        // target position value / equity
+const ADD_EVERY = 99999;         // pyramiding measured harmful: own impact + fees
+const ADD_MIN_RATIO = 1.15;      // only pyramid into positions already in profit
+const HARD_STOP = 0.85;          // value / cost
 const TRAIL_ARM = 1.32;          // peak price / avg entry price arms trailing
 const TRAIL_GIVE = 0.76;         // sell when price < this * peak (armed)
 const PEAK_CUT = 0.60;           // sell when price < this * peak regardless
-const TAKE_PROFIT = 2.6;         // value / cost: bank the whole position
-const MAX_HOLD = 11000;          // slots
+const TAKE_PROFIT = 1.7;         // value / cost: bank the whole position
+const MAX_HOLD = 4000;          // slots
 const REENTRY_COOLDOWN = 1600;   // slots
 const MAX_ENTRIES_PER_MINT = 3;
 const CASH_RESERVE_FRAC = 0.03;
@@ -229,6 +230,8 @@ class Bot {
       const value = this.positionValue(mint);
       if (value >= target) continue;
       const inflow = this.lookback(m, slot, INFLOW_WINDOW)[1];
+      const posCost = this.positions.get(mint)![1];
+      if (posCost <= 0 || value / posCost < ADD_MIN_RATIO) continue;
       if (inflow <= 0 || m.price < 0.90 * meta.peak) continue;
       const size = Math.floor(Math.min(m.real / 100, target - value,
         freeCash - reserve));
